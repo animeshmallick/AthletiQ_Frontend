@@ -1347,8 +1347,17 @@ export function useRunInvoiceJob() {
 export function useCancelSession() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: ({ batchId, date, reason }: { batchId: string; date: string; reason: string }) =>
-      api.post(`/batches/${batchId}/cancellations`, { date, reason }),
+    mutationFn: ({
+      batchId,
+      ...body
+    }: {
+      batchId: string;
+      date: string;
+      reason: string;
+      /** Not made up at all: straight to Missed sessions → Cancelled. */
+      forGood?: boolean;
+      confirm?: boolean;
+    }) => api.post(`/batches/${batchId}/cancellations`, body),
     onSuccess: () =>
       invalidate(
         ['attendance'],

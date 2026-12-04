@@ -491,11 +491,14 @@ export function ConfirmDialog({
   reasonLabel = 'Reason',
   loading,
   onConfirm,
+  children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: ReactNode;
+  /** Extra choices, above the reason. */
+  children?: ReactNode;
   confirmLabel?: string;
   destructive?: boolean;
   requireReason?: boolean;
@@ -525,6 +528,7 @@ export function ConfirmDialog({
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
+        {children}
         {requireReason && (
           <Field label={reasonLabel} required htmlFor={id} hint="Recorded in the audit log.">
             <Textarea

@@ -334,8 +334,11 @@ function CoachSheet({ session, date }: { session: DayOverviewSession; date: stri
   const mark = useMarkAttendance(batchId, date);
   const pendingHere = usePendingMarks(batchId, date);
   const online = useOnline();
-  const role = useUser().role;
+  const me = useUser();
+  const role = me.role;
   const isCoach = role === 'coach';
+  // The batch's own coach or an admin; a substitute only cancels it to be made up later.
+  const forGood = role === 'admin' || session.batch.coach.id === me.id;
   const coachToday = useCoachToday(isCoach && date === today());
   const [noteFor, setNoteFor] = useState<Student | null>(null);
   const [filter, setFilter] = useState<AttendanceFilter>('all');
@@ -356,7 +359,11 @@ function CoachSheet({ session, date }: { session: DayOverviewSession; date: stri
         icon={<Users />}
         title="No students expected"
         description="Nobody in this batch trains on this day, and no makeups are booked."
-        action={cancellable && <CancelSessionButton batchId={batchId} date={date} />}
+        action={
+          cancellable && (
+            <CancelSessionButton batchId={batchId} date={date} canCancelForGood={forGood} />
+          )
+        }
       />
     );
 
@@ -486,7 +493,12 @@ function CoachSheet({ session, date }: { session: DayOverviewSession; date: stri
               </Button>
             )}
             {cancellable && marked === 0 && waiting === 0 && (
-              <CancelSessionButton batchId={batchId} date={date} compact />
+              <CancelSessionButton
+                batchId={batchId}
+                date={date}
+                compact
+                canCancelForGood={forGood}
+              />
             )}
             {editable && unmarked.length > 0 ? (
               <Button

@@ -488,7 +488,13 @@ export function SessionActions({
           <CalendarClock /> {cancelled ? 'Reschedule' : 'Move session'}
         </Button>
       )}
-      {cancellable && <CancelSessionButton batchId={batch.id} date={session.date} />}
+      {cancellable && (
+        <CancelSessionButton
+          batchId={batch.id}
+          date={session.date}
+          canCancelForGood={isAdmin || mine}
+        />
+      )}
       {cancelled && <RestoreSessionButton batchId={batch.id} date={session.date} />}
       {undoable && <UndoChangeButton changeId={undoable} extra={origin?.kind === 'extra'} />}
       {open && (

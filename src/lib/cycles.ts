@@ -134,11 +134,34 @@ export interface MissedSession {
   optional?: boolean;
 }
 
+/** A session that won't be made up (cancelled for good), from 90 days back to 90 ahead. */
+export interface CancelledSession {
+  batch: { id: string; name: string; coach: { id: string; name: string } };
+  date: string;
+  originalDate: string;
+  startTime: string;
+  endTime: string;
+  students: number;
+  /** Why it was cancelled in the first place. */
+  reason: string;
+  /** Why it won't be made up. */
+  closedReason: string | null;
+  cancelledBy: string | null;
+  closedBy: string | null;
+  closedAt: string;
+  /** This person can still bring it back to be made up. */
+  canReopen: boolean;
+}
+
 export const useMissedSessions = () =>
   useQuery({
     queryKey: ['session-changes', 'missed'] as const,
     queryFn: () =>
-      api.get<{ open: MissedSession[]; unconfirmed: MissedSession[] }>('/session-changes/missed'),
+      api.get<{
+        open: MissedSession[];
+        unconfirmed: MissedSession[];
+        cancelled: CancelledSession[];
+      }>('/session-changes/missed'),
   });
 
 export function useResolveMissed() {
@@ -148,10 +171,12 @@ export function useResolveMissed() {
       action,
       ...body
     }: {
-      action: 'confirm' | 'close';
+      action: 'confirm' | 'close' | 'reopen';
       batchId: string;
       date: string;
       reason?: string;
+      /** Go ahead although make-ups are booked (they are cancelled). */
+      confirm?: boolean;
     }) => api.post(`/session-changes/missed/${action}`, body),
     onSuccess: () => invalidate(...SCHEDULE_KEYS),
   });

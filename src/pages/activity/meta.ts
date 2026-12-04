@@ -123,6 +123,9 @@ const ACTION_LABELS: Record<string, string> = {
   'student.makeup_booked': 'Makeup booked for a missed session',
   'student.makeup_not_needed': 'Makeup marked as not needed',
   'student.makeup_needed': 'Makeup needed after all',
+  'session.cancelled_for_good': 'Session cancelled for good',
+  'session.missed_closed': 'Missed session cancelled for good',
+  'session.missed_reopened': 'Cancelled session to be made up after all',
 };
 
 export function humanize(action: string) {

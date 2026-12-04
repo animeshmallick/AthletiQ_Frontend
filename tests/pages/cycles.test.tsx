@@ -445,10 +445,10 @@ describe('MissedSessionsPage', () => {
     );
     await user.click(screen.getByRole('radio', { name: /To make up/ }));
     expect(await screen.findByText(/everyone gets the full count/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Close' }));
-    const d = await screen.findByRole('dialog', { name: 'Close without rescheduling?' });
+    await user.click(screen.getByRole('button', { name: /Cancel for good/ }));
+    const d = await screen.findByRole('dialog', { name: 'Cancel for good?' });
     await user.type(within(d).getByRole('textbox'), 'No ground');
-    await user.click(within(d).getByRole('button', { name: 'Close session' }));
+    await user.click(within(d).getByRole('button', { name: 'Cancel for good' }));
     await waitFor(() => expect(api.find('POST /session-changes/missed/close')).toHaveLength(1));
   });
 });
@@ -791,5 +791,125 @@ describe('course length and certificate link', () => {
       route: '/share/certificate/c1?e=1&s=x',
     });
     expect(await screen.findByText('Course certificate')).toBeInTheDocument();
+  });
+});
+
+describe('cancelling for good', () => {
+  const ref = { id: 'b1', name: 'Morning U-12', startTime: '06:00:00', endTime: '08:00:00' };
+  const conflict = (message: string, code: string) => ({
+    status: 409,
+    body: { error: { code: 'CONFLICT', message, details: { warnings: [{ code }] } } },
+  });
+
+  it('is a choice when cancelling, for the batch’s coach; confirmed when it was rescheduled', async () => {
+    const api = mockApi({
+      'POST /batches/b1/cancellations': (c) =>
+        (c.body as { confirm?: boolean }).confirm
+          ? { status: 201, body: { data: { id: 'c1' } } }
+          : conflict('This session was rescheduled here from 11 Mar 2099.', 'rescheduled'),
+    });
+    const date = addDays(today(), 3);
+    const props = {
+      batch: ref,
+      session: { date, startTime: '06:00:00', endTime: '08:00:00' },
+      cancelled: false,
+      recorded: false,
+    };
+    const { user, unmount } = await renderPage(<SessionActions {...props} mine />, {
+      user: coachUser,
+    });
+    await user.click(await screen.findByRole('button', { name: 'Cancel session' }));
+    const d = await screen.findByRole('dialog');
+    await user.click(within(d).getByRole('radio', { name: 'Cancel for good' }));
+    expect(within(d).getByText(/won't be made up/)).toBeInTheDocument();
+    await user.type(within(d).getByLabelText(/reason/i), 'Holi');
+    await user.click(within(d).getByRole('button', { name: 'Cancel for good' }));
+    const ask = await screen.findByRole('dialog', { name: 'Cancel for good anyway?' });
+    expect(within(ask).getByText(/rescheduled here from 11 Mar 2099/)).toBeInTheDocument();
+    await user.click(within(ask).getByRole('button', { name: 'Cancel for good' }));
+    await waitFor(() =>
+      expect(api.find('POST /batches/b1/cancellations').map((c) => c.body)).toEqual([
+        { date, reason: 'Holi', forGood: true },
+        { date, reason: 'Holi', forGood: true, confirm: true },
+      ]),
+    );
+    expect(await screen.findByText('Session cancelled for good')).toBeInTheDocument();
+    unmount();
+
+    // A substitute only cancels it to be made up later.
+    const sub = await renderPage(<SessionActions {...props} mine={false} />, { user: coachUser });
+    await sub.user.click(await screen.findByRole('button', { name: 'Cancel session' }));
+    const d2 = await screen.findByRole('dialog');
+    expect(within(d2).queryByRole('radio', { name: 'Cancel for good' })).not.toBeInTheDocument();
+  });
+
+  it('from Missed sessions: confirms booked make-ups, lists it as cancelled, and reopens it', async () => {
+    let closed = false;
+    const cancelledRow = {
+      ...missed(),
+      reason: 'Rain',
+      closedReason: 'Ground flooded all week',
+      cancelledBy: 'Ravi',
+      closedBy: 'Ravi',
+      closedAt: '2099-03-12T06:00:00Z',
+      canReopen: true,
+    };
+    const api = mockApi({
+      'GET /session-changes/missed': () => ({
+        open: closed ? [] : [missed({ pending: 1, booked: 1 })],
+        unconfirmed: [],
+        cancelled: closed ? [cancelledRow] : [],
+      }),
+      'POST /session-changes/missed/close': (c) => {
+        if (!(c.body as { confirm?: boolean }).confirm)
+          return conflict(
+            'A make-up booking will be cancelled too: Anya (Evening, 14 Mar 2099).',
+            'makeups-booked',
+          );
+        closed = true;
+        return { closed: true, released: 1 };
+      },
+      'POST /session-changes/missed/reopen': () => {
+        closed = false;
+        return { reopened: true };
+      },
+    });
+    const { user } = await renderPage(<MissedSessionsPage />, {
+      path: '/missed-sessions',
+      route: '/missed-sessions',
+      user: coachUser,
+    });
+    await user.click(await screen.findByRole('button', { name: /Cancel for good/ }));
+    const d = await screen.findByRole('dialog', { name: 'Cancel for good?' });
+    await user.type(within(d).getByLabelText(/reason/i), 'Ground flooded all week');
+    await user.click(within(d).getByRole('button', { name: 'Cancel for good' }));
+    const ask = await screen.findByRole('dialog', { name: 'Cancel for good anyway?' });
+    expect(within(ask).getByText(/Anya \(Evening, 14 Mar 2099\)/)).toBeInTheDocument();
+    await user.click(within(ask).getByRole('button', { name: 'Cancel for good' }));
+    await waitFor(() =>
+      expect(api.find('POST /session-changes/missed/close').at(-1)!.body).toEqual({
+        batchId: 'b1',
+        date: '2099-03-11',
+        reason: 'Ground flooded all week',
+        confirm: true,
+      }),
+    );
+    await user.click(await screen.findByRole('radio', { name: /Cancelled · 1/ }));
+    expect(await screen.findByText('Ground flooded all week')).toBeInTheDocument();
+    expect(screen.getByText(/by Ravi · cancelled earlier: Rain/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Make it up after all/ }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Make it up after all?' })).getByRole(
+        'button',
+        { name: 'Reopen' },
+      ),
+    );
+    await waitFor(() =>
+      expect(api.find('POST /session-changes/missed/reopen')[0]!.body).toEqual({
+        batchId: 'b1',
+        date: '2099-03-11',
+      }),
+    );
+    expect(await screen.findByText('No cancelled sessions')).toBeInTheDocument();
   });
 });

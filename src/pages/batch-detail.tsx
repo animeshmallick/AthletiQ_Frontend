@@ -884,7 +884,14 @@ function SessionRow({
         </span>
         {s.substitute && !s.cancelled && <Badge variant="muted">Sub</Badge>}
       </button>
-      {cancellable && <CancelSessionButton batchId={batchId} date={s.date} compact />}
+      {cancellable && (
+        <CancelSessionButton
+          batchId={batchId}
+          date={s.date}
+          compact
+          canCancelForGood={isAdmin || mine}
+        />
+      )}
       {movable && (
         <Button
           variant="ghost"
