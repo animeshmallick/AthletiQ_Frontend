@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/common';
 import { Button } from '@/components/ui/button';
-import { Segmented } from '@/components/ui/controls';
 import { ApiError, errorMessage } from '@/lib/api';
 import { formatLongDate } from '@/lib/format';
 import { useCancelSession, useRestoreSession } from '@/lib/queries';
@@ -13,8 +12,9 @@ export const asksToConfirm = (e: unknown) =>
   e instanceof ApiError && !!(e.details as { warnings?: unknown[] } | undefined)?.warnings;
 
 /**
- * Marks a session as not happening (rain, holiday…) — it then doesn't count as an absence. It waits
- * in Missed sessions to be made up, or (the batch's own coach and admins) is cancelled for good.
+ * Marks a session as not happening (rain, exams, holiday…): it doesn't count as an absence and isn't
+ * made up (Missed sessions → Cancelled). A substitute's cancel waits in To make up for the batch's
+ * own coach to decide. The server decides which, by who cancels.
  */
 export function CancelSessionButton({
   batchId,
@@ -31,22 +31,19 @@ export function CancelSessionButton({
 }) {
   const cancel = useCancelSession();
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<'later' | 'forGood'>('later');
   const [asked, setAsked] = useState<{ reason: string; message: string } | null>(null);
-  const forGood = canCancelForGood && mode === 'forGood';
   const send = (reason: string, confirm = false) =>
     cancel.mutate(
-      { batchId, date, reason, ...(forGood ? { forGood } : {}), ...(confirm ? { confirm } : {}) },
+      { batchId, date, reason, ...(confirm ? { confirm } : {}) },
       {
         onSuccess: () => {
-          toast.success(forGood ? 'Session cancelled for good' : 'Session cancelled', {
-            description: forGood
+          toast.success('Session cancelled', {
+            description: canCancelForGood
               ? 'Listed under Missed sessions → Cancelled.'
-              : 'It waits in Missed sessions to be made up.',
+              : 'The batch’s coach decides whether it is made up.',
           });
           setOpen(false);
           setAsked(null);
-          setMode('later');
         },
         onError: (e) => {
           if (asksToConfirm(e)) {
@@ -63,7 +60,7 @@ export function CancelSessionButton({
           variant="outline"
           size="icon-sm"
           aria-label="Cancel session"
-          title="Cancel session (rain, holiday…)"
+          title="Cancel session (rain, exams, holiday…)"
           className="size-7 rounded-lg text-muted-foreground pointer-coarse:size-7 [&_svg:not([class*=size-])]:size-3.5"
           onClick={() => setOpen(true)}
         >
@@ -81,47 +78,26 @@ export function CancelSessionButton({
       )}
       <ConfirmDialog
         open={open}
-        onOpenChange={(o) => {
-          setOpen(o);
-          if (!o) setMode('later');
-        }}
+        onOpenChange={setOpen}
         title="Cancel this session?"
         description={
-          forGood
-            ? `No attendance will be taken for ${formatLongDate(date)} and it won't be made up: its students simply don't have this session. Fees are not affected. It can be reopened from Missed sessions → Cancelled.`
-            : `No attendance will be taken for ${formatLongDate(date)}. Students won't be marked absent and it won't count in weekly reports. Fees are not affected. It then waits in Missed sessions to be rescheduled or made up.`
+          canCancelForGood
+            ? `No attendance will be taken for ${formatLongDate(date)} and it won't be made up: students aren't marked absent and fees are not affected. It's listed under Missed sessions → Cancelled. To hold it on another day, move it instead.`
+            : `No attendance will be taken for ${formatLongDate(date)}. Students won't be marked absent and fees are not affected. The batch's coach then decides whether it is made up.`
         }
-        confirmLabel={forGood ? 'Cancel for good' : 'Cancel session'}
+        confirmLabel="Cancel session"
         destructive
         requireReason
-        reasonLabel="Reason (e.g. heavy rain, holiday)"
+        reasonLabel="Reason (e.g. heavy rain, exams, holiday)"
         loading={cancel.isPending}
         onConfirm={(reason) => send(reason)}
-      >
-        {canCancelForGood && (
-          <Segmented
-            ariaLabel="Afterwards"
-            value={mode}
-            onChange={setMode}
-            className="w-full"
-            options={[
-              { value: 'later', label: 'Make it up later', className: 'flex-1' },
-              { value: 'forGood', label: 'Cancel for good', className: 'flex-1' },
-            ]}
-          />
-        )}
-      </ConfirmDialog>
+      />
       <ConfirmDialog
         open={!!asked}
-        onOpenChange={(o) => {
-          if (!o) {
-            setAsked(null);
-            setMode('later');
-          }
-        }}
-        title="Cancel for good anyway?"
+        onOpenChange={(o) => !o && setAsked(null)}
+        title="Cancel it anyway?"
         description={asked?.message}
-        confirmLabel="Cancel for good"
+        confirmLabel="Cancel session"
         destructive
         loading={cancel.isPending}
         onConfirm={() => asked && send(asked.reason, true)}

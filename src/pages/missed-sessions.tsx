@@ -4,15 +4,7 @@
  * cancelled for good are listed apart and can be reopened. And, for admins, sessions that ended with
  * no check-in and no attendance, to be confirmed as missed or marked as held.
  */
-import {
-  Ban,
-  CalendarCheck2,
-  CalendarClock,
-  CheckCircle2,
-  RotateCcw,
-  Users,
-  X,
-} from 'lucide-react';
+import { Ban, CalendarCheck2, CalendarClock, CheckCircle2, RotateCcw, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
@@ -49,11 +41,7 @@ export function MissedSessionsPage() {
   const [params, setParams] = useSearchParams();
   const asked = params.get('tab');
   const tab: Tab =
-    asked === 'cancelled'
-      ? 'cancelled'
-      : isAdmin && asked === 'unconfirmed'
-        ? 'unconfirmed'
-        : 'open';
+    asked === 'cancelled' ? 'cancelled' : asked === 'unconfirmed' ? 'unconfirmed' : 'open';
   const q = useMissedSessions();
   const resolve = useResolveMissed();
   const [makingUp, setMakingUp] = useState<MissedSession | null>(null);
@@ -121,7 +109,7 @@ export function MissedSessionsPage() {
     <div>
       <PageHeader
         title="Missed sessions"
-        description="Reschedule the whole session, book each student into another batch, or cancel it for good. Fees don't change either way."
+        description="Sessions nobody checked in to wait in Unconfirmed: mark them held, make them up, or cancel them. Cancelled sessions aren't made up. Fees don't change either way."
       />
       <Segmented
         ariaLabel="Show"
@@ -129,6 +117,11 @@ export function MissedSessionsPage() {
         onChange={(v) => setParams(v === 'open' ? {} : { tab: v }, { replace: true })}
         className="mb-3 w-full sm:w-auto"
         options={[
+          {
+            value: 'unconfirmed',
+            label: `Unconfirmed${count(q.data?.unconfirmed.length)}`,
+            className: 'flex-1 sm:flex-none',
+          },
           {
             value: 'open',
             label: `To make up${count(q.data?.open.length)}`,
@@ -139,15 +132,6 @@ export function MissedSessionsPage() {
             label: `Cancelled${count(cancelled.length)}`,
             className: 'flex-1 sm:flex-none',
           },
-          ...(isAdmin
-            ? [
-                {
-                  value: 'unconfirmed' as const,
-                  label: `Unconfirmed${count(q.data?.unconfirmed.length)}`,
-                  className: 'flex-1 sm:flex-none',
-                },
-              ]
-            : []),
         ]}
       />
       {q.isPending ? (
@@ -285,9 +269,16 @@ export function MissedSessionsPage() {
                       <CalendarCheck2 /> Held: mark attendance
                     </Link>
                   </Button>
-                  <Button size="sm" variant="outline" onClick={() => setConfirming(m)}>
-                    <X /> Missed
-                  </Button>
+                  {mayCancel(m) && (
+                    <>
+                      <Button size="sm" variant="outline" onClick={() => setConfirming(m)}>
+                        <CalendarClock /> Make it up
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setClosing(m)}>
+                        <Ban /> Cancel session
+                      </Button>
+                    </>
+                  )}
                 </div>
               )}
             </Card>
@@ -306,15 +297,19 @@ export function MissedSessionsPage() {
       <ConfirmDialog
         open={!!confirming}
         onOpenChange={(o) => !o && setConfirming(null)}
-        title="Was this session missed?"
-        description={confirming ? `${label(confirming)}. The coach is asked to reschedule it.` : ''}
-        confirmLabel="Yes, missed"
+        title="Make it up?"
+        description={
+          confirming
+            ? `${label(confirming)} was missed. It moves to To make up, to be rescheduled or made up student by student.`
+            : ''
+        }
+        confirmLabel="Make it up"
         loading={resolve.isPending}
         onConfirm={() =>
           confirming &&
           resolve.mutate(
             { action: 'confirm', batchId: confirming.batch.id, date: confirming.date },
-            done('Marked as missed', () => setConfirming(null)),
+            done('Moved to To make up', () => setConfirming(null)),
           )
         }
       />

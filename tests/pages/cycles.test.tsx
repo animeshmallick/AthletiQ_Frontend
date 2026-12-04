@@ -435,8 +435,12 @@ describe('MissedSessionsPage', () => {
       'href',
       '/attendance?batch=b1&date=2099-03-13',
     );
-    await user.click(screen.getByRole('button', { name: /Missed/ }));
-    await user.click(await screen.findByRole('button', { name: 'Yes, missed' }));
+    await user.click(screen.getByRole('button', { name: /Make it up/ }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Make it up?' })).getByRole('button', {
+        name: 'Make it up',
+      }),
+    );
     await waitFor(() =>
       expect(api.find('POST /session-changes/missed/confirm')[0]!.body).toEqual({
         batchId: 'b1',
@@ -794,6 +798,37 @@ describe('course length and certificate link', () => {
   });
 });
 
+describe('unconfirmed sessions', () => {
+  it('a coach marks their own held, makes it up, or cancels it', async () => {
+    const api = mockApi({
+      'GET /session-changes/missed': () => ({
+        open: [],
+        unconfirmed: [missed({ date: '2099-03-13', reason: null })],
+        cancelled: [],
+      }),
+      'POST /session-changes/missed/close': () => ({ closed: true, released: 0 }),
+    });
+    const { user } = await renderPage(<MissedSessionsPage />, {
+      path: '/missed-sessions',
+      route: '/missed-sessions?tab=unconfirmed',
+      user: coachUser,
+    });
+    expect(await screen.findByRole('link', { name: /mark attendance/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Make it up/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Cancel session/ }));
+    const d = await screen.findByRole('dialog', { name: 'Cancel for good?' });
+    await user.type(within(d).getByRole('textbox'), 'Exams');
+    await user.click(within(d).getByRole('button', { name: 'Cancel for good' }));
+    await waitFor(() =>
+      expect(api.find('POST /session-changes/missed/close')[0]!.body).toEqual({
+        batchId: 'b1',
+        date: '2099-03-13',
+        reason: 'Exams',
+      }),
+    );
+  });
+});
+
 describe('cancelling for good', () => {
   const ref = { id: 'b1', name: 'Morning U-12', startTime: '06:00:00', endTime: '08:00:00' };
   const conflict = (message: string, code: string) => ({
@@ -801,7 +836,7 @@ describe('cancelling for good', () => {
     body: { error: { code: 'CONFLICT', message, details: { warnings: [{ code }] } } },
   });
 
-  it('is a choice when cancelling, for the batch’s coach; confirmed when it was rescheduled', async () => {
+  it('cancelling is for good for the batch’s coach; confirmed when it was rescheduled', async () => {
     const api = mockApi({
       'POST /batches/b1/cancellations': (c) =>
         (c.body as { confirm?: boolean }).confirm
@@ -820,27 +855,29 @@ describe('cancelling for good', () => {
     });
     await user.click(await screen.findByRole('button', { name: 'Cancel session' }));
     const d = await screen.findByRole('dialog');
-    await user.click(within(d).getByRole('radio', { name: 'Cancel for good' }));
+    expect(within(d).queryByRole('radio')).not.toBeInTheDocument();
     expect(within(d).getByText(/won't be made up/)).toBeInTheDocument();
     await user.type(within(d).getByLabelText(/reason/i), 'Holi');
-    await user.click(within(d).getByRole('button', { name: 'Cancel for good' }));
-    const ask = await screen.findByRole('dialog', { name: 'Cancel for good anyway?' });
+    await user.click(within(d).getByRole('button', { name: 'Cancel session' }));
+    const ask = await screen.findByRole('dialog', { name: 'Cancel it anyway?' });
     expect(within(ask).getByText(/rescheduled here from 11 Mar 2099/)).toBeInTheDocument();
-    await user.click(within(ask).getByRole('button', { name: 'Cancel for good' }));
+    await user.click(within(ask).getByRole('button', { name: 'Cancel session' }));
     await waitFor(() =>
       expect(api.find('POST /batches/b1/cancellations').map((c) => c.body)).toEqual([
-        { date, reason: 'Holi', forGood: true },
-        { date, reason: 'Holi', forGood: true, confirm: true },
+        { date, reason: 'Holi' },
+        { date, reason: 'Holi', confirm: true },
       ]),
     );
-    expect(await screen.findByText('Session cancelled for good')).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText(/Listed under Missed sessions → Cancelled/)).length,
+    ).toBeGreaterThan(0);
     unmount();
 
-    // A substitute only cancels it to be made up later.
+    // A substitute's cancel waits for the batch's coach to decide.
     const sub = await renderPage(<SessionActions {...props} mine={false} />, { user: coachUser });
     await sub.user.click(await screen.findByRole('button', { name: 'Cancel session' }));
     const d2 = await screen.findByRole('dialog');
-    expect(within(d2).queryByRole('radio', { name: 'Cancel for good' })).not.toBeInTheDocument();
+    expect(within(d2).getByText(/coach then decides whether it is made up/)).toBeInTheDocument();
   });
 
   it('from Missed sessions: confirms booked make-ups, lists it as cancelled, and reopens it', async () => {
